@@ -260,7 +260,16 @@ export async function loader({ request }: Route.LoaderArgs) {
       /** What this person entered for collectors; null on the whole-branch view. */
       entered: result.entered,
       /** The entries typed in for collectors — or for the one picked — a page of them. */
-      enteredRows: result.enteredFeed?.items.map(toLedgerRow) ?? null,
+      // Every row here was entered by the one person the tab is about, so
+      // saying so on each row tells nobody anything: only the collector shows.
+      // The line under the entry's name ("Loans · cash") goes too — the name
+      // and the Channel column already say it.
+      enteredRows:
+        result.enteredFeed?.items.map((t) => ({
+          ...toLedgerRow(t),
+          enteredBy: null,
+          bare: true,
+        })) ?? null,
       enteredTotal: result.enteredFeed?.total ?? 0,
       cpage,
       rows: feed.items.map(toLedgerRow),

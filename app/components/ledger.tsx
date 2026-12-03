@@ -64,6 +64,12 @@ export interface LedgerRow {
   recordedBy: string;
   recordedByKind: RecordedByKind;
   enteredBy: string | null;
+  /**
+   * Leave the module and detail ("Loans · cash") off the line under the
+   * entry's name — for a list where the name and the Channel column already
+   * say it.
+   */
+  bare?: boolean;
   date: string;
   time: string;
   /** The Accra day this landed on — what the advice link searches. */
@@ -456,9 +462,10 @@ function Entry({ row }: { row: LedgerRow }) {
   // `detail` sometimes repeats the module or the channel — a cash repayment
   // reports both as "cash" — and "Loans · cash · cash" reads as a bug.
   const channel = channelLabel(row.channel);
-  const base = [...new Set([MODULE_LABELS[row.module], row.detail])]
-    .filter(Boolean)
-    .join(" · ");
+  const base = row.bare
+    ? ""
+    : [...new Set([MODULE_LABELS[row.module], row.detail])].filter(Boolean).join(" · ");
+  const dot = base ? " · " : "";
 
   return (
     <div className="flex items-start gap-2.5">
@@ -479,9 +486,17 @@ function Entry({ row }: { row: LedgerRow }) {
           {base}
           {/* The channel has its own column from `lg` up; narrower than that it
               rides here rather than dropping off the screen. */}
-          {channel && <span className="lg:hidden"> · {channel}</span>}
+          {channel && (
+            <span className="lg:hidden">
+              {dot}
+              {channel}
+            </span>
+          )}
           {/* Same for the account, which has a column from `md` up. */}
-          <span className="tabular md:hidden"> · {row.where}</span>
+          <span className="tabular md:hidden">
+            {base || channel ? " · " : ""}
+            {row.where}
+          </span>
         </p>
       </div>
     </div>
