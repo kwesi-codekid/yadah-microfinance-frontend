@@ -1,7 +1,7 @@
 import {
   ArrowLeftRightIcon,
   BanknoteArrowUpIcon,
-  BookOpenTextIcon,
+  // BookOpenTextIcon, — Accounting's icon; back with its entry below.
   ChartColumnIcon,
   CoinsIcon,
   HandCoinsIcon,
@@ -195,13 +195,16 @@ export const NAV: NavItem[] = [
   // The company's own books, as opposed to its customers': what it holds in
   // the drawer and the bank, what it owns, what the owner put in — and the
   // balance sheet and profit and loss built from all of it.
-  {
-    to: "/accounting",
-    label: "Accounting",
-    icon: BookOpenTextIcon,
-    blurb: "Cash, assets, capital and the two statements.",
-    roles: OFFICE,
-  },
+  // Commented out for now (3 Dec 2026): Accounting is off the menu. Its pages
+  // still exist at /accounting — uncomment this and the icon import to bring
+  // it back.
+  // {
+  //   to: "/accounting",
+  //   label: "Accounting",
+  //   icon: BookOpenTextIcon,
+  //   blurb: "Cash, assets, capital and the two statements.",
+  //   roles: OFFICE,
+  // },
   {
     to: "/staff",
     label: "Staff",
