@@ -50,6 +50,9 @@ export async function loader({ request }: Route.LoaderArgs) {
           // And the "Include entered for collectors" one.
           includeEntered:
             url.searchParams.get("entered") === "1" ? "true" : undefined,
+          // And the collector picked on the "Entered for collectors" tab.
+          enteredForId: url.searchParams.get("collector")?.trim() || undefined,
+          enteredOnly: url.searchParams.get("enteredOnly") === "1" ? "true" : undefined,
         },
         format,
       ),

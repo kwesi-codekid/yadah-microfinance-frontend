@@ -1,5 +1,5 @@
 import { HourglassIcon, UserIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   data,
   Link,
@@ -102,6 +102,11 @@ interface Filters {
    * default — that money is the collector's, not the typist's.
    */
   entered: boolean;
+  /**
+   * On the "Entered for collectors" tab: the one collector picked out of what
+   * this person typed in. Empty means every collector.
+   */
+  collector: string;
 }
 
 function readFilters(url: URL, office: boolean): Filters {
@@ -119,10 +124,12 @@ function readFilters(url: URL, office: boolean): Filters {
     to: day("to"),
     pending: url.searchParams.get("pending") === "1",
     entered: url.searchParams.get("entered") === "1",
+    collector: url.searchParams.get("collector")?.trim() ?? "",
   };
 }
 
-function queryFor(f: Filters, page = 1): URLSearchParams {
+/** `page` pages the ledger; `cpage` the entries typed in for collectors. */
+function queryFor(f: Filters, page = 1, cpage = 1): URLSearchParams {
   const p = new URLSearchParams();
   if (f.module) p.set("module", f.module);
   if (f.customerId) p.set("customerId", f.customerId);
@@ -131,7 +138,9 @@ function queryFor(f: Filters, page = 1): URLSearchParams {
   if (f.to) p.set("to", f.to);
   if (f.pending) p.set("pending", "1");
   if (f.entered) p.set("entered", "1");
+  if (f.collector) p.set("collector", f.collector);
   if (page > 1) p.set("page", String(page));
+  if (cpage > 1) p.set("cpage", String(cpage));
   return p;
 }
 
@@ -159,6 +168,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
   const filters = readFilters(url, office);
   const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
+  const cpage = Math.max(1, Number(url.searchParams.get("cpage")) || 1);
   // The resolved range: what was picked, or the API's own default spelled out.
   const range = {
     from: filters.from || accraDaysAgo(29),
@@ -204,7 +214,22 @@ export async function loader({ request }: Route.LoaderArgs) {
             recordedById: filters.recordedById || undefined,
           }).catch(() => null)
         : null;
-    return { feed, customer, staff, entered };
+    // The entries of that half themselves, not just their sum: everything
+    // typed in for collectors, or for the one collector picked.
+    const enteredFeed =
+      entered
+        ? await listTransactions(token, {
+            page: cpage,
+            limit: PAGE_SIZE,
+            module: filters.module || undefined,
+            recordedById: filters.recordedById || undefined,
+            enteredOnly: "true",
+            enteredForId: filters.collector || undefined,
+            from: range.from,
+            to: range.to,
+          }).catch(() => null)
+        : null;
+    return { feed, customer, staff, entered, enteredFeed };
   });
 
   const { feed } = result;
@@ -234,6 +259,10 @@ export async function loader({ request }: Route.LoaderArgs) {
       totals: feed.totals,
       /** What this person entered for collectors; null on the whole-branch view. */
       entered: result.entered,
+      /** The entries typed in for collectors — or for the one picked — a page of them. */
+      enteredRows: result.enteredFeed?.items.map(toLedgerRow) ?? null,
+      enteredTotal: result.enteredFeed?.total ?? 0,
+      cpage,
       rows: feed.items.map(toLedgerRow),
     },
     { headers },
@@ -330,6 +359,9 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
     total,
     totals,
     entered,
+    enteredRows,
+    enteredTotal,
+    cpage,
     rows,
   } = loaderData;
   const navigation = useNavigation();
@@ -338,7 +370,10 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
   const [search, setSearch] = useState("");
   // One person's day has two halves — their own entries, and what they typed
   // in for collectors — shown one at a time, as tabs.
-  const [view, setView] = useState<"own" | "collectors">("own");
+  // A link that names a collector opens on the half it belongs to.
+  const [view, setView] = useState<"own" | "collectors">(
+    filters.collector ? "collectors" : "own",
+  );
   const showCollectors = Boolean(entered) && view === "collectors";
 
   // The row being corrected, if any. One dialog over the table, opened by
@@ -404,15 +439,17 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
     },
   ];
   // Whose entries: the office picks — anyone, themselves, or one colleague.
+  // A collector picked on the other tab belongs to the person it was picked
+  // under, so changing the person lets it go.
   // Anyone else sees their own and nothing else, so there is nothing to pick.
   const whoSection: RailSection = {
     label: "Recorded by",
     items: [
-      { key: "", label: "Anyone", to: hrefFor({ recordedById: "" }) },
-      { key: userId, label: "Me", to: hrefFor({ recordedById: userId }) },
+      { key: "", label: "Anyone", to: hrefFor({ recordedById: "", collector: "" }) },
+      { key: userId, label: "Me", to: hrefFor({ recordedById: userId, collector: "" }) },
       ...people
         .filter((p) => p.id !== userId)
-        .map((p) => ({ key: p.id, label: p.name, to: hrefFor({ recordedById: p.id }) })),
+        .map((p) => ({ key: p.id, label: p.name, to: hrefFor({ recordedById: p.id, collector: "" }) })),
     ],
   };
 
@@ -531,7 +568,62 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
         )}
 
         {showCollectors && entered ? (
-          <EnteredForCollectorsCard entered={entered} own={!office} />
+          <EnteredForCollectorsCard
+            entered={entered}
+            picked={filters.collector}
+            hrefFor={(collectorId) => hrefFor({ collector: collectorId })}
+          >
+            <DataTable
+                filters={
+                  filters.collector ? (
+                  <FilterChip
+                    onDrop={() => apply({ collector: "" })}
+                    label={
+                      <>
+                        <UserIcon className="size-3" />
+                        {entered.collectors.find((c) => c.collectorId === filters.collector)
+                          ?.collectorName ?? "One collector"}
+                      </>
+                    }
+                  />
+                  ) : undefined
+                }
+                actions={
+                  <ExportMenu
+                    path="/transactions/export"
+                    query={`${queryFor({ ...filters, ...range }).toString()}&enteredOnly=1`}
+                    total={enteredTotal}
+                    noun="transaction"
+                  />
+                }
+                columns={columns}
+                rows={enteredRows ?? []}
+                rowKey={(row) => `${row.module}-${row.id}`}
+                paging={{
+                  page: cpage,
+                  pageSize: PAGE_SIZE,
+                  total: enteredTotal,
+                  onPageChange: (next) =>
+                    submit(queryFor(filters, page, next), {
+                      replace: true,
+                      preventScrollReset: true,
+                    }),
+                }}
+                loading={busy}
+                rowActions={(row) => (
+                  <LedgerRowActions row={row} onCorrect={canCorrect ? setCorrecting : undefined} />
+                )}
+                noun={{ one: "transaction", many: "transactions" }}
+                pageSize={PAGE_SIZE}
+                empty={
+                  !enteredRows
+                    ? "These entries could not be read right now. Try again."
+                    : filters.collector
+                      ? "Nothing was entered for this collector in the days shown."
+                      : "Nothing was entered for a collector in the days shown."
+                }
+              />
+          </EnteredForCollectorsCard>
         ) : (
           <>
         <LedgerTotals totals={totals} />
@@ -578,7 +670,7 @@ export default function Transactions({ loaderData }: Route.ComponentProps) {
                   days on screen rather than re-defaulting on the API's side. */}
               <ExportMenu
                 path="/transactions/export"
-                query={queryFor({ ...filters, ...range }).toString()}
+                query={queryFor({ ...filters, ...range, collector: "" }).toString()}
                 total={total}
                 noun="transaction"
               />
@@ -750,81 +842,76 @@ function describe(details?: Record<string, unknown>): string | undefined {
 /* ------------------------------------------------- entered for collectors --- */
 
 /**
- * What this person typed in for collectors, collector by collector. The cards
- * above are their own cash; this money is filed under each collector, so it
+ * What this person typed in for collectors: the totals as cards, a pill per
+ * collector to narrow to, and the entries themselves. The other tab's cards
+ * are their own cash; this money is filed under each collector, so it
  * is not in those cards and is shown here instead — the two together are the
  * person's whole day.
  */
 function EnteredForCollectorsCard({
   entered,
-  own,
+  picked,
+  hrefFor,
+  children,
 }: {
   entered: EnteredForCollectors;
-  /** The viewer's own entries, as opposed to a colleague the office picked. */
-  own: boolean;
+  /** The collector the page is narrowed to, or empty for all of them. */
+  picked: string;
+  /** The page narrowed to one collector — or to all, given an empty id. */
+  hrefFor: (collectorId: string) => string;
+  /** The entries themselves, drawn under the cards. */
+  children?: ReactNode;
 }) {
+  const one = picked ? entered.collectors.find((c) => c.collectorId === picked) : undefined;
+  // Narrowed to a collector, the cards are that collector's — zero when
+  // nothing was entered for them in these days.
+  const shown = picked
+    ? { amount: one?.amount ?? 0, cash: one?.cash ?? 0, count: one?.count ?? 0 }
+    : entered.total;
+  const pill = (active: boolean) =>
+    cn(
+      "rounded-full border px-3 py-1 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+      active
+        ? "border-primary bg-primary text-primary-foreground"
+        : "border-border bg-card text-foreground hover:bg-muted",
+    );
   return (
     <>
       {/* The same four cards the other tab opens with, for this half of the day. */}
       <StatBand>
-        <StatCard label="Total entered" value={formatPesewas(entered.total.amount)} tone="in" />
-        <StatCard label="Cash" value={formatPesewas(entered.total.cash)} />
-        <StatCard label="Entries" value={String(entered.total.count)} />
-        <StatCard label="Collectors" value={String(entered.collectors.length)} />
+        <StatCard label="Total entered" value={formatPesewas(shown.amount)} tone="in" />
+        <StatCard label="Cash" value={formatPesewas(shown.cash)} />
+        <StatCard label="Entries" value={String(shown.count)} />
+        {picked ? (
+          <StatCard label="Collector" value={one?.collectorName ?? "—"} />
+        ) : (
+          <StatCard label="Collectors" value={String(entered.collectors.length)} />
+        )}
       </StatBand>
 
-    <section className="overflow-hidden rounded-2xl bg-card text-card-foreground">
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
-        <h3 className="text-sm font-semibold">
-          {own ? "You entered for collectors" : "Entered for collectors"}
-        </h3>
-        <p className="tabular text-sm font-bold">{formatPesewas(entered.total.amount)}</p>
-      </div>
-      {entered.collectors.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-muted-foreground">
-          Nothing entered for a collector in these days.
-        </p>
-      ) : (
-        <div className="overflow-x-auto px-4">
-          <table className="w-full text-[13px]">
-            <thead>
-              <tr className="border-b border-border text-left text-xs font-bold [&>th]:py-2.5">
-                <th className="pr-3">Collector</th>
-                <th className="pr-3 text-right">Entries</th>
-                <th className="pr-3 text-right">Susu</th>
-                <th className="pr-3 text-right">Savings</th>
-                <th className="pr-3 text-right">Loans</th>
-                <th className="text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entered.collectors.map((c) => (
-                <tr key={c.collectorId} className="border-b border-border/60 last:border-0">
-                  <td className="py-2.5 pr-3 font-medium">{c.collectorName}</td>
-                  <td className="tabular py-2.5 pr-3 text-right">{c.count}</td>
-                  <td className="tabular py-2.5 pr-3 text-right">{formatPesewas(c.susu)}</td>
-                  <td className="tabular py-2.5 pr-3 text-right">{formatPesewas(c.savings)}</td>
-                  <td className="tabular py-2.5 pr-3 text-right">{formatPesewas(c.loans)}</td>
-                  <td className="tabular py-2.5 text-right font-semibold">
-                    {formatPesewas(c.amount)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-border font-semibold">
-                <td className="py-2.5 pr-3">All collectors</td>
-                <td className="tabular py-2.5 pr-3 text-right">{entered.total.count}</td>
-                <td colSpan={3} />
-                <td className="tabular py-2.5 text-right">
-                  {formatPesewas(entered.total.amount)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+      {/* Every collector's entries, or one collector's: the cards and the
+          list under them narrow together. */}
+      {entered.collectors.length > 0 && (
+        <nav aria-label="Filter by collector" className="flex flex-wrap items-center gap-2">
+          <Link to={hrefFor("")} replace preventScrollReset className={pill(!picked)}>
+            All collectors
+          </Link>
+          {entered.collectors.map((c) => (
+            <Link
+              key={c.collectorId}
+              to={hrefFor(c.collectorId)}
+              replace
+              preventScrollReset
+              aria-current={picked === c.collectorId ? "true" : undefined}
+              className={pill(picked === c.collectorId)}
+            >
+              {c.collectorName}
+            </Link>
+          ))}
+        </nav>
       )}
-    </section>
+
+      {children}
     </>
   );
 }

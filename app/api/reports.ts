@@ -51,6 +51,13 @@ export interface TransactionParams {
    */
   includeEntered?: "true" | "false";
   /**
+   * Only what was typed in for this collector — by the person named in
+   * `recordedById`, or by the caller when they are not the office.
+   */
+  enteredForId?: string;
+  /** `"true"`: only what was typed in for collectors, whichever collector. */
+  enteredOnly?: "true" | "false";
+  /**
    * `"true"` to also list Paystack charges not yet applied — money still in
    * flight, as `status: "pending"` or `"failed"` rows that are never in
    * `totals`. The API's default is `"false"`, so omit it for the ledger proper.
