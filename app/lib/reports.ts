@@ -617,7 +617,7 @@ export const TXN_TYPE_LABELS: Record<TxnType, string> = {
   "loan-repayment": "Loan repayment",
   "loan-fee": "Loan processing fee",
   "loan-collateral": "Loan collateral taken",
-  "loan-collateral-return": "Loan collateral returned",
+  "loan-collateral-return": "Loan collateral paid out",
   "hp-deposit": "HP deposit",
   "hp-installment": "HP instalment",
   "hp-redemption": "HP redemption",

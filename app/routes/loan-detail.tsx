@@ -418,6 +418,16 @@ export default function LoanDetail({ loaderData }: Route.ComponentProps) {
               </Link>
             </Button>
           )}
+          {/* The loan is repaid and the branch still holds the customer's
+              collateral: paying it out is the next thing to do here. */}
+          {canDecide && canReturnCollateral(loan) && (
+            <Button asChild>
+              <Link to={`/loans/${loan.id}/collateral/return`} prefetch="intent" preventScrollReset>
+                <HandCoinsIcon />
+                Pay out collateral
+              </Link>
+            </Button>
+          )}
           <LoanMenu
             loanId={loan.id}
             customerId={loan.customerId}
@@ -1154,14 +1164,14 @@ function LoanMenu({
               Print disbursement receipt
             </a>
           </DropdownMenuItem>
-          {collateralReturnable && (
-            <DropdownMenuItem asChild>
-              <Link to={`/loans/${loanId}/collateral/return`} prefetch="intent">
-                <HandCoinsIcon />
-                Return collateral
-              </Link>
-            </DropdownMenuItem>
-          )}
+          {/* Greyed until the loan is repaid and collateral is still held, so
+              it is always there to be found. */}
+          <DropdownMenuItem asChild disabled={!collateralReturnable}>
+            <Link to={`/loans/${loanId}/collateral/return`} prefetch="intent">
+              <HandCoinsIcon />
+              Pay out collateral
+            </Link>
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild>
             <Link to={`/customers/${customerId}`}>

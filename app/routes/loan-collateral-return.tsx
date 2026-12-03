@@ -11,18 +11,19 @@ import { Button } from "~/components/ui/button";
 import { DateField } from "~/components/ui/date-field";
 import { Label } from "~/components/ui/label";
 import { formatAmount } from "~/lib/format";
-import { canReturnCollateral } from "~/lib/loans";
+import { canReturnCollateral, collateralHeld } from "~/lib/loans";
 import { requireOffice, withAuth } from "~/lib/session.server";
 import { redirectWithToast } from "~/lib/toast.server";
 import type { Route } from "./+types/loan-collateral-return";
 
 export function meta(_: Route.MetaArgs) {
-  return [{ title: "Return collateral · Yadah Dynamic Enterprise" }];
+  return [{ title: "Pay out collateral · Yadah Dynamic Enterprise" }];
 }
 
 /**
- * The cash collateral goes back to the customer once the loan is repaid. It is
- * cash leaving the drawer, so the office records it, on the day it happened.
+ * The cash collateral is paid out to the customer once the loan is repaid —
+ * what is left of it after any went to the loan. It is cash leaving the
+ * drawer, so the office records it, on the day it happened.
  */
 export async function loader({ request, params }: Route.LoaderArgs) {
   await requireOffice(request);
@@ -40,6 +41,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
         id: loan.id,
         customerName: loan.customerName ?? "",
         collateralAmount: loan.collateralAmount ?? 0,
+        // What is paid out: the collateral less what went to the loan.
+        held: collateralHeld(loan),
         closedOn: loan.closedAt?.slice(0, 10) ?? null,
         returnable: canReturnCollateral(loan),
       },
@@ -68,7 +71,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 
   await redirectWithToast(
     `/loans/${params.id}`,
-    { tone: "success", message: "Collateral handed back." },
+    { tone: "success", message: "Collateral paid out." },
     headers,
   );
 }
@@ -86,7 +89,7 @@ export default function LoanCollateralReturn({ loaderData }: Route.ComponentProp
   return (
     <RouteSheet
       backTo={`/loans/${loan.id}`}
-      title="Return collateral"
+      title="Pay out collateral"
       description={loan.customerName || undefined}
     >
       <Form method="post" className="flex min-h-0 flex-1 flex-col">
@@ -106,13 +109,19 @@ export default function LoanCollateralReturn({ loaderData }: Route.ComponentProp
               Cash collateral held
             </p>
             <p className="tabular mt-0.5 text-2xl font-bold">
-              GH₵ {formatAmount(loan.collateralAmount)}
+              GH₵ {formatAmount(loan.held)}
             </p>
+            {loan.held < loan.collateralAmount && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                GH₵ {formatAmount(loan.collateralAmount)} was taken; GH₵{" "}
+                {formatAmount(loan.collateralAmount - loan.held)} went to the loan.
+              </p>
+            )}
           </div>
 
           {!loan.returnable ? (
             <p className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
-              The collateral is handed back once the loan is fully repaid.
+              The collateral is paid out once the loan is fully repaid.
             </p>
           ) : (
             <div className="space-y-1.5">
@@ -120,7 +129,7 @@ export default function LoanCollateralReturn({ loaderData }: Route.ComponentProp
                 htmlFor="returnedOn"
                 className="text-xs font-medium tracking-wide text-muted-foreground uppercase"
               >
-                Date handed back
+                Date paid out
               </Label>
               <DateField
                 id="returnedOn"
@@ -138,7 +147,7 @@ export default function LoanCollateralReturn({ loaderData }: Route.ComponentProp
           <SheetCancel />
           <Button type="submit" disabled={submitting || !loan.returnable}>
             {submitting && <Loader2Icon className="animate-spin" />}
-            Hand back GH₵ {formatAmount(loan.collateralAmount)}
+            Pay out GH₵ {formatAmount(loan.held)}
           </Button>
         </SheetActions>
       </Form>

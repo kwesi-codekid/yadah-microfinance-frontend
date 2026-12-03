@@ -4,6 +4,7 @@ import {
   EllipsisIcon,
   EyeIcon,
   FileTextIcon,
+  HandCoinsIcon,
   LandmarkIcon,
   PlusIcon,
   SettingsIcon,
@@ -671,6 +672,8 @@ function LoanRow({ row, showCollateral }: { row: Row; showCollateral: boolean })
   // Carried into the repayment drawer so it closes onto the same filters.
   const { search } = useLocation();
   const office = isOffice(useCurrentUser());
+  // The collateral goes back only once the loan is repaid.
+  const payable = row.status === "repaid" && row.collateralHeld > 0;
 
   // Approving posts to the loan's own page action. The fetcher is keyed so the
   // page can announce the answer: an approved row leaves the Pending view and
@@ -768,9 +771,19 @@ function LoanRow({ row, showCollateral }: { row: Row; showCollateral: boolean })
         </span>
       </td>
 
+      {/* Once the loan is repaid the collateral is the customer's to collect:
+          the office pays it out from here, without opening the loan. */}
       {showCollateral && (
         <td className="tabular py-3 pr-3 text-right whitespace-nowrap">
           {formatPesewas(row.collateralHeld)}
+          {office && payable && (
+            <Button asChild size="sm" variant="outline" className="ml-2">
+              <Link to={`/loans/${row.id}/collateral/return`} prefetch="intent">
+                <HandCoinsIcon />
+                Pay out
+              </Link>
+            </Button>
+          )}
         </td>
       )}
 
@@ -845,6 +858,14 @@ function LoanRow({ row, showCollateral }: { row: Row; showCollateral: boolean })
               <Link to={`/loans/${row.id}/repay/collateral`} prefetch="intent">
                 <ShieldIcon />
                 Repay from collateral
+              </Link>
+            </DropdownMenuItem>
+            {/* What is left of the collateral, paid out to the customer. The
+                office's, and only once the loan is repaid — greyed otherwise. */}
+            <DropdownMenuItem asChild disabled={!office || !payable}>
+              <Link to={`/loans/${row.id}/collateral/return`} prefetch="intent">
+                <HandCoinsIcon />
+                Pay out collateral
               </Link>
             </DropdownMenuItem>
             {/* Changing a loan's terms is the office's. Nothing about a rejected
